@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GGUF Model Analyzer</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        :root {
+            --bg: #ffffff;
+            --fg: #111111;
+            --muted: #666666;
+            --border: #e5e5e5;
+            --accent: #111111;
+            --chart-bg: #fafafa;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            font-weight: 400;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 48px 32px;
+        }
+
+        header {
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 24px;
+            margin-bottom: 48px;
+        }
+
+        h1 {
+            font-size: 24px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            font-size: 14px;
+            color: var(--muted);
+        }
+
+        .upload-zone {
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 32px;
+            text-align: center;
+            cursor: pointer;
+            transition: background 0.15s;
+            margin-bottom: 48px;
+        }
+
+        .upload-zone:hover {
+            background: var(--chart-bg);
+        }
+
+        .upload-zone.dragover {
+            background: #f5f5f5;
+            border-color: var(--fg);
+        }
+
+        .upload-zone input { display: none; }
+
+        .upload-label {
+            font-size: 14px;
+            color: var(--muted);
+        }
+
+        .upload-label strong {
+            color: var(--fg);
+            font-weight: 500;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1px;
+            background: var(--border);
+            border: 1px solid var(--border);
+            margin-bottom: 48px;
+        }
+
+        .stat {
+            background: var(--bg);
+            padding: 24px;
+        }
+
+        .stat-label {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--muted);
+            margin-bottom: 8px;
+            font-weight: 500;
+        }
+
+        .stat-value {
+            font-size: 28px;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stat-unit {
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 4px;
+        }
+
+        .charts {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-bottom: 48px;
+        }
+
+        .chart-card {
+            border: 1px solid var(--border);
+            padding: 24px;
+        }
+
+        .chart-title {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--muted);
+            margin-bottom: 24px;
+            font-weight: 500;
+        }
+
+        .chart-full { grid-column: 1 / -1; }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        .layers-table {
+            border: 1px solid var(--border);
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        .layers-table th {
+            text-align: left;
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--muted);
+            font-weight: 500;
+        }
+
+        .layers-table td {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .layers-table tr:last-child td { border-bottom: none; }
+
+        .layers-table tr:hover td { background: var(--chart-bg); }
+
+        .mono {
+            font-family: 'SF Mono', 'Consolas', monospace;
+            font-size: 12px;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 64px 32px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .hidden { display: none; }
+
+        @media (max-width: 768px) {
+            .stats { grid-template-columns: repeat(2, 1fr); }
+            .charts { grid-template-columns: 1fr; }
+            .container { padding: 24px 16px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>GGUF Model Analyzer</h1>
+            <div class="subtitle">Загрузите GGUF-файл для анализа архитектуры</div>
+        </header>
+
+        <label class="upload-zone" id="uploadZone">
+            <input type="file" id="fileInput" accept=".gguf">
+            <div class="upload-label">
+                <strong>Нажмите или перетащите GGUF-файл</strong><br>
+                Анализ параметров и архитектуры модели
+            </div>
+        </label>
+
+        <div id="content" class="hidden">
+            <div class="stats">
+                <div class="stat">
+                    <div class="stat-label">Параметры</div>
+                    <div class="stat-value" id="totalParams">—</div>
+                    <div class="stat-unit">всего</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Слоёв</div>
+                    <div class="stat-value" id="numLayers">—</div>
+                    <div class="stat-unit">transformer blocks</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Эмбеддинг</div>
+                    <div class="stat-value" id="embDim">—</div>
+                    <div class="stat-unit">размерность</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Контекст</div>
+                    <div class="stat-value" id="ctxLen">—</div>
+                    <div class="stat-unit">токенов</div>
+                </div>
+            </div>
+
+            <div class="charts">
+                <div class="chart-card">
+                    <div class="chart-title">Распределение параметров по типам</div>
+                    <canvas id="donutChart" width="400" height="300"></canvas>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-title">Параметры по слоям</div>
+                    <canvas id="layersChart" width="400" height="300"></canvas>
+                </div>
+                <div class="chart-card chart-full">
+                    <div class="chart-title">Структура тензоров</div>
+                    <canvas id="tensorChart" width="1000" height="200"></canvas>
+                </div>
+            </div>
+
+            <div style="margin-top: 32px;">
+                <div class="chart-title" style="margin-bottom: 16px;">Детализация тензоров</div>
+                <table class="layers-table" id="tensorTable">
+                    <thead>
+                        <tr>
+                            <th>Тензор</th>
+                            <th>Форма</th>
+                            <th>Параметры</th>
+                            <th>Тип</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="emptyState" class="empty hidden">
+            Не удалось распознать GGUF-файл. Убедитесь, что файл не повреждён.
+        </div>
+    </div>
+
+    <script>
+        // Минимальный парсер GGUF: читает заголовок, метаданные и список тензоров.
+        // Полные тензорные данные не загружаются — только заголовки.
+
+        const GGUF_MAGIC = 0x46554747; // "GGUF" little-endian
+
+        class GGUFReader {
+            constructor(buffer) {
+                this.view = new DataView(buffer);
+                this.offset = 0;
+                this.metadata = {};
+                this.tensors = [];
+                this.parse();
+            }
+
+            readUint32() { const v = this.view.getUint32(this.offset, true); this.offset += 4; return v; }
+            readUint64() { const v = this.view.getBigUint64(this.offset, true); this.offset += 8; return Number(v); }
+            readString() {
+                const len = this.readUint64();
+                const bytes = new Uint8Array(this.view.buffer, this.offset, len);
+                this.offset += len;
+                return new TextDecoder().decode(bytes);
+            }
+
+            readValue(type) {
+                switch (type) {
+                    case 0: return this.view.getUint8(this.offset++) ; // UINT8
+                    case 1: { const v = this.view.getInt8(this.offset); this.offset += 1; return v; }
+                    case 2: { const v = this.view.getUint16(this.offset, true); this.offset += 2; return v; }
+                    case 3: { const v = this.view.getInt16(this.offset, true); this.offset += 2; return v; }
+                    case 4: { const v = this.view.getUint32(this.offset, true); this.offset += 4; return v; }
+                    case 5: { const v = this.view.getInt32(this.offset, true); this.offset += 4; return v; }
+                    case 6: { const v = this.view.getFloat32(this.offset, true); this.offset += 4; return v; }
+                    case 7: { const v = this.view.getUint8(this.offset++); return v === 1; }
+                    case 8: return this.readString();
+                    case 9: {
+                        const arrType = this.readUint32();
+                        const arrLen = this.readUint64();
+                        const arr = [];
+                        for (let i = 0; i < arrLen; i++) arr.push(this.readValue(arrType));
+                        return arr;
+                    }
+                    case 10: { const v = this.view.getUint64(this.offset, true); this.offset += 8; return Number(v); }
+                    case 11: { const v = this.view.getBigInt64(this.offset, true); this.offset += 8; return Number(v); }
+                    case 12: { const v = this.view.getFloat64(this.offset, true); this.offset += 8; return v; }
+                    default: throw new Error("Unknown GGUF value type: " + type);
+                }
+            }
+
+            parse() {
+                const magic = this.readUint32();
+                if (magic !== GGUF_MAGIC) throw new Error("Not a GGUF file");
+
+                const version = this.readUint32();
+                const tensorCount = this.readUint64();
+                const kvCount = this.readUint64();
+
+                for (let i = 0; i < kvCount; i++) {
+                    const key = this.readString();
+                    const type = this.readUint32();
+                    this.metadata[key] = this.readValue(type);
+                }
+
+                for (let i = 0; i < tensorCount; i++) {
+                    const name = this.readString();
+                    const nDims = this.readUint32();
+                    const dims = [];
+                    for (let d = 0; d < nDims; d++) dims.push(this.readUint64());
+                    const ggmlType = this.readUint32();
+                    const offset = this.readUint64();
+                    this.tensors.push({ name, dims, type: ggmlType, offset });
+                }
+            }
+        }
+
+        // Типы ggml: только те, что нам нужны для подсчёта параметров
+        const GGML_TYPE_NAMES = {
+            0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 6: "Q5_0", 7: "Q5_1",
+            8: "Q8_0", 9: "Q8_1", 10: "Q2_K", 11: "Q3_K", 12: "Q4_K",
+            13: "Q5_K", 14: "Q6_K", 15: "Q8_K", 16: "IQ2_XXS", 17: "IQ2_XS",
+            18: "IQ3_XXS", 19: "IQ1_S", 20: "IQ4_NL", 21: "IQ3_S", 22: "IQ2_S",
+            23: "IQ4_XS", 24: "I8", 25: "I16", 26: "I32", 27: "I64", 28: "F64",
+            29: "IQ1_M", 30: "BF16", 34: "TQ1_0", 35: "TQ2_0", 39: "MXFP4"
+        };
+
+        function countParams(dims) {
+            return dims.reduce((a, b) => a * b, 1);
+        }
+
+        function formatNumber(n) {
+            if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+            if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+            if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
+            return n.toString();
+        }
+
+        function categorizeTensor(name) {
+            if (name.includes("token_embd")) return "Token Embedding";
+            if (name.includes("position_embd")) return "Position Embedding";
+            if (name.includes("attn_qkv")) return "Attention QKV";
+            if (name.includes("attn_output")) return "Attention Output";
+            if (name.includes("attn_norm")) return "Attention Norm";
+            if (name.includes("ffn_up")) return "FFN Up";
+            if (name.includes("ffn_down")) return "FFN Down";
+            if (name.includes("ffn_norm")) return "FFN Norm";
+            if (name.includes("output_norm")) return "Output Norm";
+            if (name.includes("output.weight")) return "LM Head";
+            return "Other";
+        }
+
+        // --- Рисование ---
+
+        function drawDonut(canvas, data) {
+            const ctx = canvas.getContext("2d");
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+
+            const w = rect.width, h = rect.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const total = data.reduce((s, d) => s + d.value, 0);
+            if (total === 0) return;
+
+            const cx = w / 2, cy = h / 2;
+            const radius = Math.min(w, h) * 0.32;
+            const innerRadius = radius * 0.6;
+
+            // Палитра — строгая, оттенки серого
+            const shades = [
+                "#111111", "#333333", "#555555", "#777777",
+                "#999999", "#bbbbbb", "#dddddd", "#eeeeee",
+                "#f5f5f5"
+            ];
+
+            let startAngle = -Math.PI / 2;
+            data.forEach((d, i) => {
+                const angle = (d.value / total) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, startAngle, startAngle + angle);
+                ctx.arc(cx, cy, innerRadius, startAngle + angle, startAngle, true);
+                ctx.closePath();
+                ctx.fillStyle = shades[i % shades.length];
+                ctx.fill();
+                startAngle += angle;
+            });
+
+            // Центральный текст
+            ctx.fillStyle = "#111111";
+            ctx.font = "600 18px Inter, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(formatNumber(total), cx, cy - 6);
+            ctx.fillStyle = "#666666";
+            ctx.font = "400 11px Inter, sans-serif";
+            ctx.fillText("параметров", cx, cy + 12);
+
+            // Легенда
+            let ly = 16;
+            const lx = 16;
+            const maxLabelWidth = w * 0.42;
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            data.forEach((d, i) => {
+                if (ly > h - 16) return;
+                ctx.fillStyle = shades[i % shades.length];
+                ctx.fillRect(lx, ly - 5, 10, 10);
+                ctx.fillStyle = "#111111";
+                ctx.font = "500 11px Inter, sans-serif";
+                const label = d.label;
+                const valueStr = formatNumber(d.value);
+                ctx.fillText(label, lx + 16, ly);
+                ctx.fillStyle = "#666666";
+                ctx.font = "400 11px Inter, sans-serif";
+                ctx.textAlign = "right";
+                ctx.fillText(valueStr, w - 16, ly);
+                ctx.textAlign = "left";
+                ly += 20;
+                if (ly > h - 16) return;
+            });
+        }
+
+        function drawBars(canvas, data) {
+            const ctx = canvas.getContext("2d");
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+
+            const w = rect.width, h = rect.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const pad = { top: 16, right: 16, bottom: 32, left: 80 };
+            const chartW = w - pad.left - pad.right;
+            const chartH = h - pad.top - pad.bottom;
+
+            const maxVal = Math.max(...data.map(d => d.value), 1);
+            const barH = Math.min(28, chartH / data.length - 8);
+
+            // Сетка
+            ctx.strokeStyle = "#e5e5e5";
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= 4; i++) {
+                const y = pad.top + (chartH / 4) * i;
+                ctx.beginPath();
+                ctx.moveTo(pad.left, y);
+                ctx.lineTo(w - pad.right, y);
+                ctx.stroke();
+
+                ctx.fillStyle = "#999999";
+                ctx.font = "400 10px Inter, sans-serif";
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+                const val = maxVal * (1 - i / 4);
+                ctx.fillText(formatNumber(val), pad.left - 8, y);
+            }
+
+            // Бары
+            data.forEach((d, i) => {
+                const y = pad.top + (chartH / data.length) * i + (chartH / data.length - barH) / 2;
+                const barW = (d.value / maxVal) * chartW;
+
+                ctx.fillStyle = "#111111";
+                ctx.fillRect(pad.left, y, barW, barH);
+
+                ctx.fillStyle = "#666666";
+                ctx.font = "500 11px Inter, sans-serif";
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+                ctx.fillText(d.label, pad.left - 8, y + barH / 2);
+            });
+        }
+
+        function drawTensorStructure(canvas, tensors) {
+            const ctx = canvas.getContext("2d");
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+
+            const w = rect.width, h = rect.height;
+            ctx.clearRect(0, 0, w, h);
+
+            // Группируем по слоям
+            const layers = {};
+            tensors.forEach(t => {
+                const m = t.name.match(/blk\.(\d+)\./);
+                const key = m ? `Layer ${m[1]}` : "Global";
+                if (!layers[key]) layers[key] = 0;
+                layers[key] += countParams(t.dims);
+            });
+
+            const entries = Object.entries(layers);
+            const total = entries.reduce((s, [, v]) => s + v, 0);
+            const maxVal = Math.max(...entries.map(([, v]) => v));
+
+            const barH = h / entries.length - 4;
+            let y = 2;
+
+            entries.forEach(([label, value]) => {
+                const barW = (value / maxVal) * (w - 120);
+                ctx.fillStyle = "#f0f0f0";
+                ctx.fillRect(100, y, w - 120, barH);
+                ctx.fillStyle = "#111111";
+                ctx.fillRect(100, y, barW, barH);
+
+                ctx.fillStyle = "#111111";
+                ctx.font = "500 11px Inter, sans-serif";
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+                ctx.fillText(label, 92, y + barH / 2);
+
+                ctx.fillStyle = "#666666";
+                ctx.font = "400 10px Inter, sans-serif";
+                ctx.textAlign = "left";
+                ctx.fillText(formatNumber(value), 108 + barW, y + barH / 2);
+                y += barH + 4;
+            });
+        }
+
+        // --- Основная логика ---
+
+        let currentData = null;
+
+        function analyze(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const buffer = e.target.result;
+                    const gguf = new GGUFReader(buffer);
+
+                    const total = gguf.tensors.reduce((s, t) => s + countParams(t.dims), 0);
+
+                    // Метаданные архитектуры
+                    const arch = gguf.metadata["general.architecture"] || "gpt2";
+                    const numLayers = gguf.metadata[`${arch}.block_count`] ||
+                        gguf.metadata["gpt2.block_count"] || "—";
+                    const embDim = gguf.metadata[`${arch}.embedding_length`] ||
+                        gguf.metadata["gpt2.embedding_length"] || "—";
+                    const ctxLen = gguf.metadata[`${arch}.context_length`] ||
+                        gguf.metadata["gpt2.context_length"] || "—";
+
+                    document.getElementById("totalParams").textContent = formatNumber(total);
+                    document.getElementById("numLayers").textContent = numLayers;
+                    document.getElementById("embDim").textContent = embDim;
+                    document.getElementById("ctxLen").textContent = ctxLen;
+
+                    // Категории для donut
+                    const categories = {};
+                    gguf.tensors.forEach(t => {
+                        const cat = categorizeTensor(t.name);
+                        if (!categories[cat]) categories[cat] = 0;
+                        categories[cat] += countParams(t.dims);
+                    });
+                    const catData = Object.entries(categories)
+                        .map(([label, value]) => ({ label, value }))
+                        .sort((a, b) => b.value - a.value);
+
+                    // Слои для bars
+                    const layerMap = {};
+                    gguf.tensors.forEach(t => {
+                        const m = t.name.match(/blk\.(\d+)\./);
+                        if (m) {
+                            const key = "Layer " + m[1];
+                            if (!layerMap[key]) layerMap[key] = 0;
+                            layerMap[key] += countParams(t.dims);
+                        }
+                    });
+                    const layerData = Object.entries(layerMap)
+                        .map(([label, value]) => ({ label, value }))
+                        .sort((a, b) => parseInt(a.label.split(" ")[1]) - parseInt(b.label.split(" ")[1]));
+
+                    // Таблица
+                    const tbody = document.querySelector("#tensorTable tbody");
+                    tbody.innerHTML = "";
+                    gguf.tensors.forEach(t => {
+                        const tr = document.createElement("tr");
+                        const params = countParams(t.dims);
+                        tr.innerHTML = `
+                            <td class="mono">${t.name}</td>
+                            <td class="mono">[${t.dims.join(", ")}]</td>
+                            <td>${params.toLocaleString("ru-RU")}</td>
+                            <td class="mono">${GGML_TYPE_NAMES[t.type] || t.type}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+
+                    document.getElementById("content").classList.remove("hidden");
+                    document.getElementById("emptyState").classList.add("hidden");
+
+                    // Рисуем после отображения, чтобы canvas имел размеры
+                    requestAnimationFrame(() => {
+                        drawDonut(document.getElementById("donutChart"), catData);
+                        drawBars(document.getElementById("layersChart"), layerData);
+                        drawTensorStructure(document.getElementById("tensorChart"), gguf.tensors);
+                    });
+
+                    currentData = { total, numLayers, embDim, ctxLen, catData, layerData, tensors: gguf.tensors };
+                } catch (err) {
+                    console.error(err);
+                    document.getElementById("content").classList.add("hidden");
+                    document.getElementById("emptyState").classList.remove("hidden");
+                    document.querySelector(".empty").textContent =
+                        "Ошибка: " + err.message;
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        const input = document.getElementById("fileInput");
+        const zone = document.getElementById("uploadZone");
+
+        input.addEventListener("change", (e) => {
+            if (e.target.files[0]) analyze(e.target.files[0]);
+        });
+
+        ["dragenter", "dragover"].forEach(ev =>
+            zone.addEventListener(ev, (e) => {
+                e.preventDefault();
+                zone.classList.add("dragover");
+            })
+        );
+
+        ["dragleave", "drop"].forEach(ev =>
+            zone.addEventListener(ev, (e) => {
+                e.preventDefault();
+                zone.classList.remove("dragover");
+            })
+        );
+
+        zone.addEventListener("drop", (e) => {
+            e.preventDefault();
+            zone.classList.remove("dragover");
+            if (e.dataTransfer.files[0]) analyze(e.dataTransfer.files[0]);
+        });
+
+        window.addEventListener("resize", () => {
+            if (!currentData) return;
+            drawDonut(document.getElementById("donutChart"), currentData.catData);
+            drawBars(document.getElementById("layersChart"), currentData.layerData);
+            drawTensorStructure(document.getElementById("tensorChart"), currentData.tensors);
+        });
+    </script>
+</body>
+</html>
